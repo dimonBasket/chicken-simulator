@@ -1,0 +1,897 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Chicken Simulator — просто курица</title>
+<style>
+  :root{
+    --sky-top:#aee3ee;
+    --sky-bottom:#dff3d8;
+    --grass:#a9d977;
+    --grass-dark:#8cc45e;
+    --grass-deep:#7ab34f;
+    --sun-opacity:1;
+    --moon-opacity:0;
+    --stars-opacity:0;
+    --tint:rgba(0,0,0,0);
+    --text:#3d5a2c;
+  }
+  *{margin:0;padding:0;box-sizing:border-box}
+  html,body{height:100%;overflow:hidden}
+  body{
+    font-family:"Segoe UI", system-ui, -apple-system, sans-serif;
+    background:linear-gradient(var(--sky-top), var(--sky-bottom) 62%, var(--grass) 62%, var(--grass-deep));
+    transition:background 8s linear;
+    position:relative;
+    user-select:none;
+    cursor:default;
+  }
+  /* ---------- времена суток ---------- */
+  body.sunset{ --sky-top:#f6b48a; --sky-bottom:#f7dfb0; --grass:#9cbf68; --grass-dark:#7ea850; --grass-deep:#6c9744; --sun-opacity:.6; --text:#4a4a30; }
+  body.night{  --sky-top:#16233f; --sky-bottom:#2a3a58; --grass:#3d5a45; --grass-dark:#324b39; --grass-deep:#283e2f; --sun-opacity:0; --moon-opacity:1; --stars-opacity:1; --text:#c6d4c0; }
+  body.dawn{   --sky-top:#c9b7d6; --sky-bottom:#f5d9c0; --grass:#8fbb66; --grass-dark:#78a453; --grass-deep:#679247; --sun-opacity:.35; --moon-opacity:.25; --text:#4c4c38; }
+
+  /* затемняющая вуаль ночью для всего, кроме неба */
+  #tint{position:fixed;inset:0;pointer-events:none;background:var(--tint);transition:background 8s linear;z-index:500}
+  body.night #tint{background:rgba(10,18,38,.18)}
+
+  /* ---------- небо ---------- */
+  #sun{
+    position:fixed;top:9%;right:14%;width:74px;height:74px;border-radius:50%;
+    background:radial-gradient(circle at 38% 35%, #fff8d0, #ffdf6b 60%, #ffc94d);
+    box-shadow:0 0 60px 22px rgba(255,220,110,.45);
+    opacity:var(--sun-opacity);transition:opacity 8s linear;z-index:1;
+  }
+  #moon{
+    position:fixed;top:11%;left:16%;width:56px;height:56px;border-radius:50%;
+    background:radial-gradient(circle at 40% 38%, #fdfdf2, #d9dce6);
+    box-shadow:0 0 40px 12px rgba(220,228,255,.25), inset -12px -8px 0 rgba(160,170,195,.35);
+    opacity:var(--moon-opacity);transition:opacity 8s linear;z-index:1;
+  }
+  #stars{position:fixed;inset:0 0 40% 0;opacity:var(--stars-opacity);transition:opacity 8s linear;pointer-events:none;z-index:0}
+  .star{position:absolute;background:#fff;border-radius:50%;animation:twinkle 3.5s ease-in-out infinite}
+  @keyframes twinkle{0%,100%{opacity:.25}50%{opacity:1}}
+  .shooting-star{
+    position:fixed;width:120px;height:2px;border-radius:2px;z-index:2;pointer-events:none;
+    background:linear-gradient(90deg, rgba(255,255,255,0), #fff);
+    animation:shoot 1.4s ease-in forwards;
+  }
+  @keyframes shoot{
+    0%{opacity:0;transform:translate(0,0) rotate(24deg)}
+    12%{opacity:1}
+    100%{opacity:0;transform:translate(-46vw,26vh) rotate(24deg)}
+  }
+
+  /* ---------- облака ---------- */
+  .cloud{position:fixed;z-index:2;pointer-events:none;filter:drop-shadow(0 6px 8px rgba(90,120,90,.10));animation:drift linear infinite}
+  .cloud .puff{position:absolute;background:#fff;border-radius:50%;opacity:.92}
+  body.night .cloud .puff{background:#8b97ad;opacity:.5}
+  body.sunset .cloud .puff{background:#ffe9d2}
+  @keyframes drift{from{transform:translateX(-260px)}to{transform:translateX(115vw)}}
+
+  /* ---------- трава ---------- */
+  #meadow-line{position:fixed;left:0;right:0;top:calc(62% - 14px);height:28px;z-index:3;pointer-events:none;
+    background:radial-gradient(60% 100% at 50% 100%, var(--grass) 60%, transparent 61%);opacity:.5;transition:background 8s linear}
+  .tuft{position:fixed;z-index:4;pointer-events:none;transform-origin:bottom center}
+  .tuft svg path{fill:var(--grass-dark);transition:fill 8s linear}
+  .tuft.deep svg path{fill:var(--grass-deep)}
+  .tuft.sway{animation:sway 2.6s ease-in-out}
+  @keyframes sway{0%,100%{transform:skewX(0)}25%{transform:skewX(7deg)}55%{transform:skewX(-5deg)}80%{transform:skewX(3deg)}}
+
+  /* ---------- курица ---------- */
+  #chicken{
+    position:fixed;width:86px;height:86px;left:0;top:0;z-index:100;
+    will-change:transform;pointer-events:none;
+  }
+  #chicken svg{width:100%;height:100%;overflow:visible}
+  #flip{transform-origin:50% 50%}
+  #bob{transform-origin:50% 90%}
+
+  /* тень */
+  .shadow{fill:rgba(30,60,20,.18)}
+  body.night .shadow{fill:rgba(0,0,10,.3)}
+
+  /* ходьба: перебор лап + лёгкое покачивание */
+  .st-walk #leg-a{animation:step-a .34s linear infinite}
+  .st-walk #leg-b{animation:step-b .34s linear infinite}
+  .st-walk #bob{animation:walk-bob .34s linear infinite}
+  .st-dash #leg-a{animation:step-a .16s linear infinite}
+  .st-dash #leg-b{animation:step-b .16s linear infinite}
+  .st-dash #bob{animation:walk-bob .16s linear infinite}
+  #leg-a,#leg-b{transform-origin:50% 78%}
+  @keyframes step-a{0%,100%{transform:rotate(16deg)}50%{transform:rotate(-16deg)}}
+  @keyframes step-b{0%,100%{transform:rotate(-16deg)}50%{transform:rotate(16deg)}}
+  @keyframes walk-bob{0%,100%{transform:translateY(0)}50%{transform:translateY(-2.5px)}}
+
+  /* клюёт землю */
+  .st-peck #bob{animation:peck .5s ease-in-out infinite}
+  @keyframes peck{0%,100%{transform:rotate(0)}45%{transform:rotate(34deg) translateY(2px)}60%{transform:rotate(34deg) translateY(2px)}}
+
+  /* чешется */
+  .st-scratch #bob{animation:scratch-tilt .9s ease-in-out infinite}
+  .st-scratch #leg-a{animation:scratch-leg .16s linear infinite}
+  @keyframes scratch-tilt{0%,100%{transform:rotate(-7deg)}50%{transform:rotate(-10deg)}}
+  @keyframes scratch-leg{0%,100%{transform:rotate(26deg)}50%{transform:rotate(-4deg)}}
+
+  /* смотрит по сторонам */
+  .st-look #head{animation:look-around 2.4s ease-in-out infinite}
+  #head{transform-origin:62% 42%}
+  @keyframes look-around{0%,20%{transform:rotate(0)}30%,45%{transform:rotate(-14deg)}55%,75%{transform:rotate(10deg)}85%,100%{transform:rotate(0)}}
+
+  /* сон */
+  .st-sleep #bob{animation:none;transform:translateY(9px) rotate(4deg)}
+  .st-sleep #eye-open{opacity:0}
+  .st-sleep #eye-closed{opacity:1}
+  #eye-closed{opacity:0}
+  .zzz{
+    position:absolute;top:-14px;right:-4px;font:600 15px Georgia,serif;color:var(--text);
+    opacity:0;pointer-events:none;transition:color 8s linear;
+  }
+  .st-sleep .zzz{animation:zfloat 2.4s ease-in infinite;opacity:1}
+  @keyframes zfloat{0%{opacity:0;transform:translate(0,0) scale(.7)}25%{opacity:.9}100%{opacity:0;transform:translate(10px,-26px) scale(1.25)}}
+
+  /* резкое пробуждение */
+  .st-startle #bob{animation:startle .5s ease-out}
+  @keyframes startle{0%{transform:translateY(8px)}30%{transform:translateY(-13px) rotate(-5deg)}60%{transform:translateY(-2px)}100%{transform:translateY(0)}}
+
+  /* несёт яйцо */
+  .st-lay #bob{animation:lay 1.4s ease-in-out}
+  @keyframes lay{0%,100%{transform:translateY(0)}30%,75%{transform:translateY(7px) rotate(2deg)}}
+
+  /* взгляд в экран */
+  .st-stare #side-head{opacity:0}
+  .st-stare #front-head{opacity:1}
+  #front-head{opacity:0}
+  .st-stare #bob{animation:stare-breathe 2.5s ease-in-out infinite}
+  @keyframes stare-breathe{0%,100%{transform:scale(1)}50%{transform:scale(1.02)}}
+
+  /* ---------- яйца ---------- */
+  .egg{
+    position:fixed;width:20px;height:25px;pointer-events:none;
+    background:radial-gradient(ellipse at 34% 26%, #ffffff, #f2ecdd 62%, #ddd3bd);
+    border-radius:50% 50% 50% 50% / 60% 60% 42% 42%;
+    box-shadow:0 3px 4px rgba(30,60,20,.18);
+    animation:egg-pop .45s cubic-bezier(.34,1.56,.64,1);
+  }
+  .egg.golden{
+    background:radial-gradient(ellipse at 34% 26%, #fff6c8, #ffd75e 58%, #e0a92c);
+    box-shadow:0 3px 6px rgba(120,90,0,.35), 0 0 14px 3px rgba(255,215,90,.55);
+    animation:egg-pop .45s cubic-bezier(.34,1.56,.64,1), gold-glow 2.6s ease-in-out infinite .5s;
+  }
+  @keyframes egg-pop{0%{transform:scale(.2) translateY(-8px);opacity:0}100%{transform:scale(1) translateY(0);opacity:1}}
+  .egg.restored{animation:none}
+  .egg.golden.restored{animation:gold-glow 2.6s ease-in-out infinite}
+  @keyframes gold-glow{0%,100%{box-shadow:0 3px 6px rgba(120,90,0,.35),0 0 10px 2px rgba(255,215,90,.4)}50%{box-shadow:0 3px 6px rgba(120,90,0,.35),0 0 20px 6px rgba(255,220,100,.75)}}
+
+  /* ---------- гости-пасхалки ---------- */
+  .visitor{position:fixed;z-index:120;pointer-events:none;will-change:transform}
+  .run-across{animation:run-across linear forwards}
+  @keyframes run-across{from{transform:translateX(-140px)}to{transform:translateX(110vw)}}
+  .run-across.rev{animation-name:run-across-rev}
+  @keyframes run-across-rev{from{transform:translateX(110vw)}to{transform:translateX(-140px)}}
+
+  #ufo{top:14%}
+  #ufo .beam{opacity:0;transition:opacity .6s}
+  #ufo.beaming .beam{opacity:.55}
+
+  #peeker{transition:transform .7s cubic-bezier(.34,1.4,.64,1)}
+
+  /* ---------- сообщения ---------- */
+  #thought{
+    position:fixed;top:20%;left:50%;transform:translateX(-50%);z-index:600;
+    font:italic 500 clamp(16px,2.6vw,26px) Georgia,"Times New Roman",serif;
+    color:var(--text);text-align:center;max-width:80vw;
+    opacity:0;transition:opacity 1.6s ease, color 8s linear;pointer-events:none;
+    text-shadow:0 1px 0 rgba(255,255,255,.25);
+  }
+  #thought.show{opacity:.92}
+
+  #toast{
+    position:fixed;top:26px;left:50%;transform:translateX(-50%) translateY(-8px);z-index:700;
+    background:rgba(255,255,255,.82);color:#3c4a2e;backdrop-filter:blur(4px);
+    border:1px solid rgba(90,120,70,.25);border-radius:12px;
+    padding:10px 18px;font-size:14px;box-shadow:0 6px 20px rgba(40,70,30,.15);
+    opacity:0;transition:opacity .9s ease, transform .9s ease;pointer-events:none;max-width:86vw;text-align:center;
+  }
+  #toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+  body.night #toast{background:rgba(30,42,66,.85);color:#dbe6d4;border-color:rgba(160,180,150,.2)}
+
+  /* ---------- статистика ---------- */
+  #stats{
+    position:fixed;bottom:6px;left:0;right:0;z-index:650;
+    text-align:center;font-size:11px;line-height:1.7;letter-spacing:.2px;
+    color:var(--text);opacity:.75;transition:color 8s linear;padding:0 10px;
+  }
+  #stats span{white-space:nowrap}
+  #stats .sep{opacity:.45;margin:0 6px}
+
+  @media (prefers-reduced-motion: reduce){
+    .cloud{animation:none}
+    .tuft.sway{animation:none}
+    .star{animation:none;opacity:.6}
+  }
+</style>
+</head>
+<body>
+
+<div id="stars"></div>
+<div id="sun"></div>
+<div id="moon"></div>
+<div id="meadow-line"></div>
+<div id="tint"></div>
+
+<div id="thought">Курица задумалась о смысле существования.</div>
+<div id="toast"></div>
+
+<div id="chicken">
+  <div class="zzz">Z z…</div>
+  <svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg">
+    <ellipse class="shadow" cx="50" cy="90" rx="26" ry="6"/>
+    <g id="flip">
+      <g id="leg-b">
+        <path d="M56 70 L56 84 M56 84 L51 88 M56 84 L61 88 M56 84 L56 89" stroke="#e8933c" stroke-width="3.4" stroke-linecap="round" fill="none"/>
+      </g>
+      <g id="leg-a">
+        <path d="M44 70 L44 84 M44 84 L39 88 M44 84 L49 88 M44 84 L44 89" stroke="#f2a24a" stroke-width="3.6" stroke-linecap="round" fill="none"/>
+      </g>
+      <g id="bob">
+        <!-- хвост -->
+        <path d="M28 52 Q14 44 20 34 Q26 42 30 44 Q22 32 30 27 Q32 38 36 42 Z" fill="#f4efe6"/>
+        <!-- тело -->
+        <ellipse cx="46" cy="56" rx="24" ry="19" fill="#fdfaf3"/>
+        <!-- крыло -->
+        <path d="M38 52 q12 -6 22 2 q-4 12 -16 10 q-9 -2 -6 -12z" fill="#efe8d8"/>
+        <!-- голова (профиль) -->
+        <g id="side-head">
+          <g id="head">
+            <circle cx="64" cy="36" r="13" fill="#fdfaf3"/>
+            <!-- гребешок -->
+            <path d="M56 26 q1 -8 6 -6 q0 -6 6 -4 q1 -5 6 -1 q3 4 -2 8 l-14 5z" fill="#e2523f"/>
+            <!-- клюв -->
+            <path d="M76 34 l10 3.5 l-10 4z" fill="#f2a24a"/>
+            <!-- бородка -->
+            <path d="M73 44 q4 8 -2 9 q-5 0 -3 -8z" fill="#e2523f"/>
+            <!-- глаз -->
+            <circle id="eye-open" cx="68" cy="34" r="2.4" fill="#2f2a26"/>
+            <path id="eye-closed" d="M65 34.5 q3 2.4 6 0" stroke="#2f2a26" stroke-width="1.6" fill="none" stroke-linecap="round"/>
+          </g>
+        </g>
+        <!-- голова (анфас, для взгляда в экран) -->
+        <g id="front-head">
+          <circle cx="60" cy="36" r="14" fill="#fdfaf3"/>
+          <path d="M52 24 q0 -8 5 -7 q1 -6 6 -3 q5 -3 6 3 q5 -1 5 7 l-11 4z" fill="#e2523f"/>
+          <circle cx="54.5" cy="35" r="2.6" fill="#2f2a26"/>
+          <circle cx="65.5" cy="35" r="2.6" fill="#2f2a26"/>
+          <path d="M56 41 l4 5 l4 -5 z" fill="#f2a24a"/>
+          <path d="M60 46 q3 7 -1 8 q-4 -1 -1 -8z" fill="#e2523f" transform="translate(0,1)"/>
+        </g>
+      </g>
+    </g>
+  </svg>
+</div>
+
+<div id="stats"></div>
+
+<script>
+(() => {
+"use strict";
+
+/* ============================================================
+   Chicken Simulator — маленькая бессмысленная жизнь одной курицы
+   ============================================================ */
+
+const W = () => window.innerWidth;
+const H = () => window.innerHeight;
+const rand  = (a, b) => a + Math.random() * (b - a);
+const randi = (a, b) => Math.floor(rand(a, b + 1));
+const chance = n => Math.random() < 1 / n;   // вероятность «1 к n»
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+
+// Луг — нижняя часть экрана, где живёт курица
+const MEADOW_TOP = () => H() * 0.60;
+const MEADOW_BOTTOM = () => H() * 0.92;
+
+/* ---------------- сохранение (localStorage) ---------------- */
+const STORAGE_KEY = 'chicken-simulator-save-v1';
+
+function loadSave() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch (e) { return null; } // приватный режим и т.п. — живём без сохранений
+}
+const saved = loadSave();
+
+/* ---------------- статистика ---------------- */
+const stats = {
+  born: Date.now(),
+  distance: 0,        // px
+  scratches: 0,
+  pecks: 0,
+  eggs: 0,
+  goldenEggs: 0,
+  rareEvents: 0,
+  watchedMs: 0,
+};
+if (saved && saved.stats) {
+  for (const k of Object.keys(stats)) {
+    if (typeof saved.stats[k] === 'number' && isFinite(saved.stats[k])) stats[k] = saved.stats[k];
+  }
+  if (stats.born > Date.now()) stats.born = Date.now(); // на случай сбитых часов
+}
+const STEP_PX = 11; // «шаг» курицы
+
+/* ---------------- элементы ---------------- */
+const el = {
+  chicken: document.getElementById('chicken'),
+  thought: document.getElementById('thought'),
+  toast:   document.getElementById('toast'),
+  stats:   document.getElementById('stats'),
+  stars:   document.getElementById('stars'),
+};
+
+/* ---------------- курица ---------------- */
+const chicken = {
+  x: W() / 2, y: (MEADOW_TOP() + MEADOW_BOTTOM()) / 2,
+  facing: 1,                 // 1 — вправо, -1 — влево
+  state: 'idle',
+  stateUntil: 0,
+  target: null,
+  speed: 60,                 // px/сек
+  boosted: false,
+};
+
+function setStateClass(name) {
+  el.chicken.className = name ? 'st-' + name : '';
+}
+
+function render() {
+  const depth = (chicken.y - MEADOW_TOP()) / (MEADOW_BOTTOM() - MEADOW_TOP());
+  const scale = 0.82 + depth * 0.36;                     // дальше = меньше
+  el.chicken.style.transform =
+    `translate3d(${chicken.x - 43}px, ${chicken.y - 78}px, 0) scale(${scale})`;
+  el.chicken.style.zIndex = 100 + Math.round(chicken.y);
+  document.getElementById('flip').setAttribute(
+    'transform', chicken.facing === 1 ? '' : 'translate(100,0) scale(-1,1)');
+}
+
+/* ---------------- машина состояний ----------------
+   Все действия выбираются случайно, длительности случайны —
+   никакой цикличности. */
+let now = performance.now();
+
+function pickTarget(maxDist) {
+  const d = maxDist || rand(120, Math.max(200, W() * 0.55));
+  const ang = rand(0, Math.PI * 2);
+  return {
+    x: clamp(chicken.x + Math.cos(ang) * d, 40, W() - 40),
+    y: clamp(chicken.y + Math.sin(ang) * d * 0.5, MEADOW_TOP(), MEADOW_BOTTOM()),
+  };
+}
+
+function enter(state, durMs, extra) {
+  chicken.state = state;
+  chicken.stateUntil = now + (durMs || 0);
+  setStateClass(state);
+  if (extra) Object.assign(chicken, extra);
+}
+
+function chooseNextState() {
+  const night = (phase === 'night');
+  // веса действий; ночью курица спит заметно чаще
+  const pool = [
+    ['walk',    5],
+    ['idle',    2],           // просто стоит и ничего не делает
+    ['look',    1.6],
+    ['peck',    2.1],
+    ['scratch', 1.1],
+    ['sleep',   night ? 5 : 0.55],
+  ];
+  let total = 0; for (const p of pool) total += p[1];
+  let r = Math.random() * total;
+  for (const [name, w] of pool) {
+    r -= w;
+    if (r <= 0) return name;
+  }
+  return 'walk';
+}
+
+function startState(name) {
+  switch (name) {
+    case 'walk': {
+      chicken.target = pickTarget();
+      chicken.speed = rand(42, 78);
+      chicken.boosted = false;
+      chicken.facing = chicken.target.x >= chicken.x ? 1 : -1;
+      enter('walk', 60000); // идёт, пока не дойдёт
+      break;
+    }
+    case 'idle':    enter('idle',    rand(1200, 6500)); break;
+    case 'look':    enter('look',    rand(2200, 5200)); break;
+    case 'peck':    enter('peck',    rand(1600, 4200)); chicken._peckCounted = 0; break;
+    case 'scratch': enter('scratch', rand(1400, 3200)); stats.scratches++; break;
+    case 'sleep':   enter('sleep',   phase === 'night' ? rand(6000, 22000) : rand(3500, 9000)); break;
+    default:        enter('idle',    rand(1000, 3000));
+  }
+}
+
+/* ---------------- яйца ---------------- */
+let nextEggAt = now + rand(30000, 300000); // от 30 сек до 5 минут
+const eggs = []; // {x, y, golden}
+
+function layEgg(golden) {
+  enter('lay', 1400);
+  setTimeout(() => {
+    const ex = clamp(chicken.x - chicken.facing * 30 + rand(-6, 6), 10, W() - 24);
+    const ey = clamp(chicken.y - 4 + rand(-4, 6), MEADOW_TOP(), MEADOW_BOTTOM());
+    spawnEgg(ex, ey, golden);
+    if (golden) { stats.goldenEggs++; } else { stats.eggs++; }
+  }, 900);
+  nextEggAt = now + rand(30000, 300000);
+}
+
+function spawnEgg(x, y, golden, restored) {
+  const e = document.createElement('div');
+  e.className = 'egg' + (golden ? ' golden' : '') + (restored ? ' restored' : '');
+  e.style.left = (x - 10) + 'px';
+  e.style.top = (y - 20) + 'px';
+  e.style.zIndex = 100 + Math.round(y) - 1;
+  document.body.appendChild(e);
+  // координаты храним и в долях экрана — чтобы яйца пережили смену размера окна
+  const span = MEADOW_BOTTOM() - MEADOW_TOP();
+  eggs.push({ x, y, golden: !!golden, fx: x / W(), fy: (y - MEADOW_TOP()) / span });
+}
+
+function restoreEggs(list) {
+  const span = MEADOW_BOTTOM() - MEADOW_TOP();
+  for (const e of list) {
+    if (typeof e.fx !== 'number' || typeof e.fy !== 'number') continue;
+    const x = clamp(e.fx * W(), 10, W() - 10);
+    const y = clamp(MEADOW_TOP() + e.fy * span, MEADOW_TOP(), MEADOW_BOTTOM());
+    spawnEgg(x, y, e.golden, true);
+  }
+}
+
+/* ---------------- редкие события ---------------- */
+function nearestEgg() {
+  let best = null, bd = Infinity;
+  for (const e of eggs) {
+    const d = (e.x - chicken.x) ** 2 + (e.y - chicken.y) ** 2;
+    if (d < bd) { bd = d; best = e; }
+  }
+  return best;
+}
+
+function rareCircleEgg() {   // 1 к 5000 — круг вокруг яйца
+  const egg = nearestEgg();
+  if (!egg) return;
+  stats.rareEvents++;
+  chicken._circle = {
+    cx: egg.x, cy: egg.y,
+    r: rand(46, 64),
+    a: Math.atan2(chicken.y - egg.y, chicken.x - egg.x),
+    dir: Math.random() < 0.5 ? 1 : -1,
+    total: 0,
+  };
+  enter('walk', 20000);
+  chicken.target = null; // движение по окружности вместо цели
+}
+
+function rareDash() {        // 1 к 10000 — пробежка через весь экран
+  stats.rareEvents++;
+  const toRight = chicken.x < W() / 2;
+  chicken.target = { x: toRight ? W() - 45 : 45, y: clamp(chicken.y + rand(-60, 60), MEADOW_TOP(), MEADOW_BOTTOM()) };
+  chicken.facing = toRight ? 1 : -1;
+  chicken.speed = rand(300, 420);
+  enter('dash', 20000);
+}
+
+function rareGoldenEgg() {   // 1 к 25000 — золотое яйцо
+  stats.rareEvents++;
+  layEgg(true);
+}
+
+function rareStare() {       // 1 к 50000 — смотрит прямо в экран 10 секунд
+  stats.rareEvents++;
+  enter('stare', 10000);
+}
+
+function rareThought() {     // 1 к 100000 — мысль о смысле существования
+  stats.rareEvents++;
+  enter('idle', 6500);
+  el.thought.classList.add('show');
+  setTimeout(() => el.thought.classList.remove('show'), 6000);
+}
+
+function checkRareEvents() {
+  // только когда курица занята обычной жизнью
+  if (!['walk', 'idle', 'look', 'peck', 'scratch'].includes(chicken.state)) return;
+  if (chicken._circle) return;
+  if      (chance(100000)) rareThought();
+  else if (chance(50000))  rareStare();
+  else if (chance(25000))  rareGoldenEgg();
+  else if (chance(10000))  rareDash();
+  else if (chance(5000))   rareCircleEgg();
+}
+
+/* ---------------- пасхалки-гости ---------------- */
+function spawnVisitor(html, opts) {
+  const v = document.createElement('div');
+  v.className = 'visitor';
+  v.innerHTML = html;
+  Object.assign(v.style, opts.style || {});
+  document.body.appendChild(v);
+  setTimeout(() => v.remove(), opts.ttl || 12000);
+  return v;
+}
+
+function easterMouse() {     // мышь пробегает мимо
+  const y = rand(MEADOW_TOP() + 10, MEADOW_BOTTOM() - 10);
+  const dur = rand(3.5, 6);
+  const rev = Math.random() < .5;
+  const v = spawnVisitor(
+    `<svg width="42" height="22" viewBox="0 0 42 22">
+       <path d="M2 14 q-6 -4 2 -8" stroke="#8d8d99" stroke-width="2" fill="none" stroke-linecap="round"/>
+       <ellipse cx="20" cy="13" rx="14" ry="7" fill="#a7a7b3"/>
+       <circle cx="32" cy="10" r="5.5" fill="#a7a7b3"/>
+       <circle cx="31" cy="4.5" r="3" fill="#c6c6d0"/>
+       <circle cx="34.5" cy="9" r="1.1" fill="#2b2b30"/>
+       <path d="M37 11 l4 1" stroke="#d8b8b8" stroke-width="1.2"/>
+     </svg>`,
+    { style: { top: y + 'px', zIndex: 100 + Math.round(y) }, ttl: dur * 1000 + 300 });
+  v.classList.add('run-across');
+  if (rev) { v.classList.add('rev'); v.style.transform = 'scaleX(-1)'; }
+  v.style.animationDuration = dur + 's';
+}
+
+function easterUFO() {       // НЛО
+  const dur = rand(9, 14);
+  const v = spawnVisitor(
+    `<svg width="120" height="80" viewBox="0 0 120 80">
+       <polygon class="beam" points="45,34 75,34 96,80 24,80" fill="#d6ffb0"/>
+       <ellipse cx="60" cy="26" rx="34" ry="11" fill="#9aa7bd"/>
+       <ellipse cx="60" cy="20" rx="16" ry="11" fill="#cfe4f2"/>
+       <circle cx="38" cy="28" r="3" fill="#ffe27a"/>
+       <circle cx="60" cy="31" r="3" fill="#ff9d7a"/>
+       <circle cx="82" cy="28" r="3" fill="#8affc1"/>
+     </svg>`,
+    { style: { top: rand(6, 18) + 'vh', zIndex: 3 }, ttl: dur * 1000 + 300 });
+  v.id = 'ufo';
+  v.classList.add('run-across');
+  v.style.animationDuration = dur + 's';
+  setTimeout(() => v.classList.add('beaming'), dur * 400);
+  setTimeout(() => v.classList.remove('beaming'), dur * 650);
+}
+
+function easterPeeker() {    // другая курица выглядывает из-за края
+  const side = Math.random() < .5 ? 'left' : 'right';
+  const y = rand(MEADOW_TOP(), MEADOW_BOTTOM() - 40);
+  const v = spawnVisitor(
+    `<svg width="70" height="70" viewBox="0 0 100 100">
+       <g ${side === 'right' ? 'transform="translate(100,0) scale(-1,1)"' : ''}>
+         <circle cx="64" cy="46" r="15" fill="#f0dcc3"/>
+         <path d="M55 34 q1 -9 7 -6 q1 -7 7 -3 q6 -3 6 4 l-12 6z" fill="#d24b3a"/>
+         <path d="M78 44 l11 4 l-11 4z" fill="#eb9a45"/>
+         <circle cx="69" cy="44" r="2.6" fill="#2f2a26"/>
+       </g>
+     </svg>`,
+    { style: { top: y + 'px', [side]: '0px', zIndex: 100 + Math.round(y + 46) }, ttl: 4200 });
+  v.id = 'peeker';
+  const off = side === 'left' ? -76 : 76;
+  v.style.transform = `translateX(${off}px)`;
+  requestAnimationFrame(() => requestAnimationFrame(() => { v.style.transform = 'translateX(0)'; }));
+  setTimeout(() => { v.style.transform = `translateX(${off}px)`; }, 3200);
+}
+
+function easterChickenSuit() { // человек в костюме курицы (1 к 1 000 000 кадров)
+  const y = MEADOW_BOTTOM() - 30;
+  const dur = rand(11, 15);
+  const v = spawnVisitor(
+    `<svg width="70" height="120" viewBox="0 0 70 120">
+       <ellipse cx="35" cy="116" rx="22" ry="4" fill="rgba(30,60,20,.15)"/>
+       <rect x="26" y="86" width="8" height="28" rx="4" fill="#e8b23c"/>
+       <rect x="38" y="86" width="8" height="28" rx="4" fill="#e8b23c"/>
+       <ellipse cx="36" cy="62" rx="24" ry="28" fill="#fdf3da"/>
+       <path d="M14 58 q-10 4 -8 14 q8 -2 12 -8z" fill="#f3e3bd"/>
+       <path d="M58 58 q10 4 8 14 q-8 -2 -12 -8z" fill="#f3e3bd"/>
+       <circle cx="36" cy="26" r="17" fill="#fdf3da"/>
+       <ellipse cx="36" cy="28" rx="10" ry="11" fill="#f7c8a4"/>
+       <circle cx="32" cy="26" r="1.6" fill="#2f2a26"/>
+       <circle cx="40" cy="26" r="1.6" fill="#2f2a26"/>
+       <path d="M33 32 q3 2.4 6 0" stroke="#a05c3c" stroke-width="1.4" fill="none" stroke-linecap="round"/>
+       <path d="M26 12 q2 -8 8 -6 q2 -6 8 -2 q6 -2 5 6 l-13 6z" fill="#d24b3a"/>
+       <path d="M45 38 l9 3 l-9 3z" fill="#eb9a45"/>
+     </svg>`,
+    { style: { top: (y - 116) + 'px', zIndex: 100 + Math.round(y) }, ttl: dur * 1000 + 300 });
+  v.classList.add('run-across');
+  v.style.animationDuration = dur + 's';
+  stats.rareEvents++;
+}
+
+function easterShootingStar() { // падающая звезда — только ночью
+  const s = document.createElement('div');
+  s.className = 'shooting-star';
+  s.style.left = rand(35, 90) + 'vw';
+  s.style.top = rand(4, 22) + 'vh';
+  document.body.appendChild(s);
+  setTimeout(() => s.remove(), 1600);
+}
+
+function checkEasterEggs() {
+  if (chance(9000))   easterMouse();
+  if (chance(22000))  easterUFO();
+  if (chance(14000))  easterPeeker();
+  if (chance(1000000)) easterChickenSuit();
+  if (phase === 'night' && chance(5000)) easterShootingStar();
+}
+
+/* ---------------- день и ночь ---------------- */
+const PHASES = [
+  ['day',    rand(150, 240) * 1000],
+  ['sunset', 45 * 1000],
+  ['night',  rand(130, 200) * 1000],
+  ['dawn',   45 * 1000],
+];
+let phaseIndex = 0;
+let phase = 'day';
+let phaseUntil = now + PHASES[0][1];
+
+function updatePhase() {
+  if (now < phaseUntil) return;
+  phaseIndex = (phaseIndex + 1) % PHASES.length;
+  phase = PHASES[phaseIndex][0];
+  const base = { day: rand(150, 240), sunset: 45, night: rand(130, 200), dawn: 45 }[phase];
+  phaseUntil = now + base * 1000;
+  document.body.className = phase === 'day' ? '' : phase;
+}
+
+/* ---------------- достижения за время наблюдения ---------------- */
+const achievements = [
+  [1 * 3600000, 'Достижение: «Вы официально потеряли час своей жизни, наблюдая за курицей.»'],
+  [3 * 3600000, 'Достижение: «Курица начинает узнавать вас.»'],
+  [5 * 3600000, 'Достижение: «Кажется... теперь это уже ваш питомец.»'],
+];
+const shownAchievements = new Set(
+  saved && Array.isArray(saved.achievements) ? saved.achievements : []);
+
+function showToast(text, ms) {
+  el.toast.textContent = text;
+  el.toast.classList.add('show');
+  clearTimeout(showToast._t);
+  showToast._t = setTimeout(() => el.toast.classList.remove('show'), ms || 9000);
+}
+
+function checkAchievements() {
+  for (const [t, text] of achievements) {
+    if (stats.watchedMs >= t && !shownAchievements.has(t)) {
+      shownAchievements.add(t);
+      showToast(text, 12000);
+    }
+  }
+}
+
+/* ---------------- статистика на экране ---------------- */
+function fmtAge(ms) {
+  const m = Math.floor(ms / 60000), h = Math.floor(m / 60), d = Math.floor(h / 24);
+  if (d > 0) return `${d} дн ${h % 24} ч`;
+  if (h > 0) return `${h} ч ${m % 60} мин`;
+  if (m > 0) return `${m} мин`;
+  return `${Math.floor(ms / 1000)} сек`;
+}
+function fmtWatch(ms) {
+  const s = Math.floor(ms / 1000);
+  const hh = String(Math.floor(s / 3600)).padStart(2, '0');
+  const mm = String(Math.floor((s % 3600) / 60)).padStart(2, '0');
+  const ss = String(s % 60).padStart(2, '0');
+  return `${hh}:${mm}:${ss}`;
+}
+const sep = '<span class="sep">·</span>';
+function renderStats() {
+  el.stats.innerHTML =
+    `<span>возраст курицы: ${fmtAge(Date.now() - stats.born)}</span>${sep}` +
+    `<span>шагов: ${Math.floor(stats.distance / STEP_PX)}</span>${sep}` +
+    `<span>почесалась: ${stats.scratches}</span>${sep}` +
+    `<span>клюнула землю: ${stats.pecks}</span>${sep}` +
+    `<span>яиц: ${stats.eggs}</span>${sep}` +
+    `<span>золотых яиц: ${stats.goldenEggs}</span>${sep}` +
+    `<span>редких событий: ${stats.rareEvents}</span>${sep}` +
+    `<span>вы наблюдаете: ${fmtWatch(stats.watchedMs)}</span>`;
+}
+
+/* ---------------- декорации: облака, звёзды, трава ---------------- */
+function makeClouds() {
+  const puffSets = [
+    [[0,14,26],[20,4,32],[48,10,28],[70,18,22]],
+    [[0,10,20],[16,0,26],[40,8,22]],
+    [[0,12,30],[26,0,36],[58,10,30],[84,18,24],[40,20,28]],
+  ];
+  for (let i = 0; i < 4; i++) {
+    const c = document.createElement('div');
+    c.className = 'cloud';
+    const set = puffSets[i % puffSets.length];
+    const s = rand(0.7, 1.25);
+    for (const [x, y, d] of set) {
+      const p = document.createElement('div');
+      p.className = 'puff';
+      p.style.cssText = `left:${x*s}px;top:${y*s}px;width:${d*s}px;height:${d*s*0.72}px`;
+      c.appendChild(p);
+    }
+    c.style.top = rand(4, 30) + 'vh';
+    c.style.animationDuration = rand(70, 150) + 's';
+    c.style.animationDelay = -rand(0, 120) + 's';
+    document.body.appendChild(c);
+  }
+}
+
+function makeStars() {
+  for (let i = 0; i < 60; i++) {
+    const s = document.createElement('div');
+    s.className = 'star';
+    const d = rand(1, 2.6);
+    s.style.cssText = `left:${rand(0,100)}vw;top:${rand(0,55)}vh;width:${d}px;height:${d}px;animation-delay:-${rand(0,3.5)}s`;
+    el.stars.appendChild(s);
+  }
+}
+
+const tufts = [];
+function makeGrass() {
+  const n = Math.max(14, Math.floor(W() / 70));
+  for (let i = 0; i < n; i++) {
+    const t = document.createElement('div');
+    t.className = 'tuft' + (Math.random() < .4 ? ' deep' : '');
+    const h = rand(16, 34);
+    t.innerHTML =
+      `<svg width="${h*1.2}" height="${h}" viewBox="0 0 24 20">
+         <path d="M4 20 Q2 10 0 6 Q6 9 7 16 Q8 6 10 0 Q13 7 12 16 Q15 8 20 4 Q17 12 15 20 Z"/>
+       </svg>`;
+    const y = rand(MEADOW_TOP() - 6, H() - 30);
+    t.style.left = rand(0, 98) + 'vw';
+    t.style.top = y + 'px';
+    t.style.zIndex = 100 + Math.round(y + h) ;
+    document.body.appendChild(t);
+    tufts.push(t);
+  }
+}
+
+function windGust() {        // иногда ветер качает траву
+  const start = randi(0, tufts.length - 1);
+  const count = randi(3, Math.min(9, tufts.length));
+  for (let i = 0; i < count; i++) {
+    const t = tufts[(start + i) % tufts.length];
+    setTimeout(() => {
+      t.classList.remove('sway');
+      void t.offsetWidth;
+      t.classList.add('sway');
+    }, i * 120);
+  }
+  setTimeout(windGust, rand(4000, 15000));
+}
+
+/* ---------------- запись сохранения ---------------- */
+function saveGame() {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({
+      stats,
+      achievements: [...shownAchievements],
+      eggs: eggs.map(e => ({ fx: e.fx, fy: e.fy, golden: e.golden })),
+    }));
+  } catch (e) { /* хранилище недоступно или переполнено — просто живём дальше */ }
+}
+setInterval(saveGame, 5000);
+document.addEventListener('visibilitychange', () => { if (document.hidden) saveGame(); });
+window.addEventListener('beforeunload', saveGame);
+
+/* ---------------- главный цикл ---------------- */
+let last = performance.now();
+let statTimer = 0;
+
+function frame(t) {
+  now = t;
+  let dt = (t - last) / 1000;
+  last = t;
+  if (dt > 0.25) dt = 0.25; // возврат из фоновой вкладки
+
+  updatePhase();
+
+  // --- поведение ---
+  const st = chicken.state;
+
+  if (chicken._circle) {                     // круг вокруг яйца
+    const c = chicken._circle;
+    const step = (chicken.speed / c.r) * dt * c.dir;
+    c.a += step; c.total += Math.abs(step);
+    const nx = c.cx + Math.cos(c.a) * c.r;
+    const ny = clamp(c.cy + Math.sin(c.a) * c.r * 0.55, MEADOW_TOP(), MEADOW_BOTTOM());
+    chicken.facing = nx >= chicken.x ? 1 : -1;
+    stats.distance += Math.hypot(nx - chicken.x, ny - chicken.y);
+    chicken.x = nx; chicken.y = ny;
+    if (c.total >= Math.PI * 2) { chicken._circle = null; startState('idle'); }
+  }
+  else if (st === 'walk' || st === 'dash') { // обычная прогулка / забег
+    const tg = chicken.target;
+    if (tg) {
+      // иногда ускоряется без причины
+      if (st === 'walk' && !chicken.boosted && chance(900)) {
+        chicken.boosted = true;
+        chicken.speed *= rand(1.9, 2.6);
+      }
+      // иногда передумывает и меняет направление на ходу
+      if (st === 'walk' && chance(1400)) {
+        chicken.target = pickTarget();
+        chicken.facing = chicken.target.x >= chicken.x ? 1 : -1;
+      }
+      const dx = tg.x - chicken.x, dy = tg.y - chicken.y;
+      const dist = Math.hypot(dx, dy);
+      const stepLen = chicken.speed * dt;
+      if (dist <= stepLen || dist < 2) {
+        chicken.x = tg.x; chicken.y = tg.y;
+        stats.distance += dist;
+        startState(st === 'dash' ? 'look' : chooseNextState());
+      } else {
+        chicken.x += (dx / dist) * stepLen;
+        chicken.y += (dy / dist) * stepLen;
+        stats.distance += stepLen;
+      }
+    } else if (now >= chicken.stateUntil) startState(chooseNextState());
+  }
+  else if (now >= chicken.stateUntil) {      // смена занятия
+    if (st === 'sleep') {
+      // резко просыпается
+      enter('startle', 550);
+    } else if (st === 'peck') {
+      startState(Math.random() < .35 ? 'peck' : chooseNextState());
+    } else if (st === 'lay' || st === 'startle' || st === 'stare') {
+      startState(chooseNextState());
+    } else {
+      startState(chooseNextState());
+    }
+  }
+
+  // счёт клевков — примерно раз за цикл анимации клевания
+  if (st === 'peck') {
+    chicken._peckAcc = (chicken._peckAcc || 0) + dt;
+    if (chicken._peckAcc >= 0.5) { chicken._peckAcc -= 0.5; stats.pecks++; }
+  }
+
+  // --- яйца ---
+  if (now >= nextEggAt && ['walk', 'idle', 'look', 'peck'].includes(chicken.state)) {
+    layEgg(false);
+  }
+
+  // --- редкие события и пасхалки ---
+  checkRareEvents();
+  checkEasterEggs();
+
+  // --- время наблюдения (только когда вкладка видна) ---
+  if (!document.hidden) stats.watchedMs += dt * 1000;
+  checkAchievements();
+
+  // --- отрисовка ---
+  render();
+  statTimer += dt;
+  if (statTimer >= 1) { statTimer = 0; renderStats(); }
+
+  requestAnimationFrame(frame);
+}
+
+/* ---------------- запуск ---------------- */
+window.addEventListener('resize', () => {
+  chicken.x = clamp(chicken.x, 40, W() - 40);
+  chicken.y = clamp(chicken.y, MEADOW_TOP(), MEADOW_BOTTOM());
+});
+
+makeClouds();
+makeStars();
+makeGrass();
+if (saved && Array.isArray(saved.eggs)) restoreEggs(saved.eggs);
+setTimeout(windGust, rand(2000, 6000));
+startState('idle');
+renderStats();
+render();
+requestAnimationFrame(frame);
+
+})();
+</script>
+</body>
+</html>
